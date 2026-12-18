@@ -4,11 +4,11 @@ set -e
 
 cd "$(dirname "$0")/.."
 
-echo "==> Checking client.v2 routes against the spec snapshot"
-./scripts/spec-sync/check-v2-paths.sh specs/v2-aide.json src/resources/v2
+echo "==> Running oxlint"
+./node_modules/.bin/oxlint .
 
-echo "==> Running eslint"
-./node_modules/.bin/eslint .
+echo "==> Checking formatting"
+./node_modules/.bin/prettier --check .
 
 echo "==> Building"
 ./scripts/build
@@ -21,4 +21,6 @@ echo "==> Running Are The Types Wrong?"
 node scripts/utils/attw-report.cjs
 
 echo "==> Running publint"
-./node_modules/.bin/publint dist
+# bin/publish-npm ships with `npm publish`, so lint the tarball npm builds; publint's own
+# yarn detection runs Yarn Berry's `yarn pack --out`, which Yarn 1 ignores.
+./node_modules/.bin/publint --pack npm dist

@@ -1,7 +1,6 @@
-import type { JestConfigWithTsJest } from 'ts-jest';
-
-const config: JestConfigWithTsJest = {
-  preset: 'ts-jest/presets/default-esm',
+/** @type {import('jest').Config} */
+const config = {
+  extensionsToTreatAsEsm: ['.ts', '.tsx', '.mts'],
   testEnvironment: 'node',
   transform: {
     '^.+\\.(t|j)sx?$': ['@swc/jest', { sourceMaps: 'inline' }],
@@ -16,8 +15,8 @@ const config: JestConfigWithTsJest = {
     '<rootDir>/deno/',
     '<rootDir>/deno_tests/',
   ],
-  // tests/contract/** are LIVE (staging) tests run separately via `yarn test:contract`
-  // (jest.contract.config.ts); keep them out of the default mocked/offline suite.
+  // tests/contract/** are LIVE (staging) tests run separately via `./scripts/test --config jest.contract.config.mjs`
+  // (jest.contract.config.mjs); keep them out of the default mocked/offline suite.
   testPathIgnorePatterns: ['scripts', '<rootDir>/tests/contract'],
 };
 

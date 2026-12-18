@@ -1,5 +1,38 @@
 # Changelog
 
+## 2.14.0 (2026-12-17)
+
+Full Changelog: [v2.13.1...v2.14.0](https://github.com/landing-ai/ade-typescript/compare/v2.13.1...v2.14.0)
+
+### Features
+
+* **v2:** add recipes jobs resource and spreadsheet grounding addresses
+
+### Bug Fixes
+
+* **v2:** admit spreadsheet parse nodes in the response types
+
+### Chores
+
+* **deps:** bump prettier to 3.10 and reformat
+* **deps:** bump api-extractor, swc, attw and @types/node
+* **deps:** move the dev toolchain to TypeScript 7
+* **deps:** drop ts-jest, ts-node and tsconfig-paths
+* **lint:** replace ESLint with oxlint and a Prettier check
+* **deps:** drop unused iconv-lite
+* **deps:** resolve api-extractor's semver to 7.8.6
+* **deps:** bump semver from 6.3.1 to 6.3.2
+* **deps:** move the dev toolchain off unpatched glob and minimatch
+* **deps:** patch vulnerable dev dependencies in the lockfile
+
+### Documentation
+
+* update the contributing guide and API reference
+
+### Build System
+
+* replace tsc-multi with a build-formats script
+
 ## 2.13.1 (2026-09-17)
 
 Full Changelog: [v2.13.0...v2.13.1](https://github.com/landing-ai/ade-typescript/compare/v2.13.0...v2.13.1)

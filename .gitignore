@@ -8,7 +8,6 @@ dist
 dist-deno
 /*.tgz
 .idea/
-.eslintcache
 dist-bundle
 oidc
 

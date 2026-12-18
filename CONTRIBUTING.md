@@ -20,27 +20,15 @@ All code in the repository can be edited directly, like any other codebase.
 Please use [Conventional Commits](https://www.conventionalcommits.org/) for commit messages and PR
 titles (`feat:`, `fix:`, `chore:`, …) — the release changelog is grouped by these prefixes.
 
-Releases are cut manually, and by QA rather than by a repo maintainer: after they have validated
-merged `main` against staging and the API has reached production, they run the **Release** workflow
-(Actions → Release → Run workflow) and choose the version bump (patch / minor / major). The workflow lands a
-`release: x.y.z` commit on `main` (version stamping + changelog), tags it, and creates the GitHub
-Release — which triggers publishing. Ordinary PR merges never trigger a release.
-
 ## Adding and running examples
 
 Files in the `examples/` directory can be freely edited or added to.
 
-```ts
-// add an example to examples/<your-example>.ts
-
-#!/usr/bin/env -S npm run tsn -T
-…
-```
-
 ```sh
-$ chmod +x examples/<your-example>.ts
-# run the example against your api
-$ yarn tsn -T examples/<your-example>.ts
+# add an example to examples/<your-example>.mjs, importing from 'landingai-ade',
+# then build the package and run the example against your api
+$ yarn build
+$ node examples/<your-example>.mjs
 ```
 
 ## Using the repository from source
@@ -79,8 +67,8 @@ $ yarn run test
 
 ## Linting and formatting
 
-This repository uses [prettier](https://www.npmjs.com/package/prettier) and
-[eslint](https://www.npmjs.com/package/eslint) to format the code in the repository.
+This repository uses [prettier](https://www.npmjs.com/package/prettier) to format the code and
+[oxlint](https://oxc.rs/docs/guide/usage/linter) to lint it.
 
 To lint:
 
@@ -94,151 +82,10 @@ To format and fix all lint issues automatically:
 $ yarn fix
 ```
 
-## Spec-sync pipeline
+## Releases
 
-**Day-to-day operation** — which Slack channel carries the drift alerts, what to do when new drift
-lands behind an open sync PR, and the QA/release handoff after merge — is in
-[docs/spec-sync-runbook.md](./docs/spec-sync-runbook.md). This section describes the mechanism.
-
-The SDK tracks the live ADE OpenAPI spec automatically via `.github/workflows/spec-sync.yml`
-(hourly cron + manual `workflow_dispatch`). It is driven by the **staging** spec; the release path
-gates on the **production** API ("staging in, production out") — concretely the production e2e suite
-that `release.yml` runs before anything is stamped or tagged (see also the note on the unwired
-`release-gate.sh` below).
-
-On each run it fetches and normalizes the live spec (`scripts/spec-sync/fetch-normalize.sh`) and
-diffs it against the committed snapshot `specs/v1-ade.json` (`scripts/spec-sync/check-drift.sh`).
-Staging auto-reclaims and must be booked, so an unavailable spec source (an unbooked cluster 404s, or
-the host stops answering) is treated as an expected no-op — the run ends cleanly with no PR and no
-Slack alert, and the next run picks up drift once staging is booked. A reachable source that returns
-an error status (401/403/5xx) or an empty/invalid spec still fails loudly and alerts. On drift it
-opens one PR on a fixed branch (`spec-sync/v1`) with two attributed commits:
-
-1. **Mechanical** — the updated `specs/v1-ade.json` snapshot plus regenerated _reference_ types in
-   `specs/_generated/v1-ade.d.ts` (`scripts/spec-sync/gen-models.sh`, `openapi-typescript`). These
-   reference types are an input for the AI step and for review — they are **not** shipped and do
-   **not** replace the hand-written types in `src/resources/**`.
-2. **AI** — `anthropics/claude-code-action` (automation mode, edits only, no shell) wires the
-   resources/methods/param & response interfaces/tests/docs from the spec diff, mirroring
-   `src/resources/parse-jobs.ts`.
-
-Every spec-sync PR (and any PR to `main`) must pass `.github/workflows/pr-gates.yml`:
-
-- **api-report** — regenerates the API report and fails if `etc/landingai-ade.api.md` is stale. If a
-  PR changes the public surface, regenerate and commit it:
-
-  ```sh
-  $ yarn api-extractor
-  ```
-
-- **surface-lock** (`scripts/spec-sync/surface-lock.sh`, [`@microsoft/api-extractor`]) — baseline is
-  the API report committed at the **last release tag**, so any change to _released_ public surface
-  fails mechanically; additive changes pass. Merged-but-unreleased surface stays mutable. An
-  intentional break can be approved with the `breaking-change-approved` PR label. (Dormant until the
-  first release after this pipeline landed carries a baseline report.)
-- **contract-tests** — `tests/contract` (`yarn test:contract`) run against staging when
-  `LANDINGAI_ADE_STAGING_APIKEY` is set; skipped otherwise, and only required on `spec-sync/*`
-  branches.
-- **check-v2-paths** (`scripts/spec-sync/check-v2-paths.sh`, identical in both SDK repos; run by
-  `./scripts/lint` in the CI `lint` job and inside the spec-sync run's own lint step so the AI
-  repair pass sees it) — cross-checks the URL paths the `client.v2` resources use against
-  `specs/v2-aide.json` in both directions. Forward: every `/vN/` literal in the V2 resources must be
-  a `/v2/*` spec route (or the hidden build-schema surface) — a `/v1/*` route is reported as out of
-  scope, a missing one as not in the spec (in `ade-python#153` the AI pass rewrote the gateway's new
-  `/v1/classify` and `/v1/split` routes as `client.v2.classify`/`split` hitting non-existent `/v2/*`
-  paths). Reverse: every `/v2/*` spec route outside the hand-maintained `/v2/workflow*` namespace
-  must be _sent_ at a `v2Url(...)` call site — a doc-comment mention does not count; the wired
-  workflow paths are still validated forward.
-
-Spec-sync PRs are AI-drafted and **require human review** before merge. Every AI step pins
-`--model "claude-opus-5[1m]"` (the same pin as `ade-python`; unpinned, the action floats with the
-Claude Code release and the two SDKs silently diverge on the same spec change), and right after each
-AI step the run prints the agent's tool calls — tool name and argument names only, no values — to the
-step log (a `jq` filter held in the workflow's top-level `env`), and the commit step prints
-`git diff --cached --stat`, so what the agent did and changed can be audited afterwards. No
-agent-controlled value is logged: the spec is untrusted input, and a prompt-injected agent could
-encode a credential into narration or a file path and carry it past secret masking.
-
-**Secrets required (repo settings):** `SPEC_SYNC_TOKEN` (a fine-grained PAT scoped to this repo with
-`Contents: Read and write` and `Pull requests: Read and write`), `ANTHROPIC_API_KEY`, and
-`LANDINGAI_ADE_STAGING_APIKEY`. `SPEC_SYNC_TOKEN` must **not** be the default `GITHUB_TOKEN`: pushes
-and PRs authored by `GITHUB_TOKEN` do not trigger the gate workflows (GitHub anti-recursion), so the
-gates would never run on the sync PR.
-
-The pipeline also tracks the **V2** spec (`client.v2`) via a second `spec-sync-v2` job mirroring the
-V1 one. The V2 **spec** is the full customer surface aide publishes to
-`https://ade-specs.s3.amazonaws.com/v2/staging/openapi.json` (the gateway's own `/openapi.json` serves
-only the documented subset, so it is not the drift source); the SDK and its contract tests call the
-V2 **API** at `api.ade.[env]`. The `/v2/workflow*` routes **are** shipped (`client.v2.workflow` /
-`workflowJobs`) but **hand-maintained**: they stay in the tracked spec (so a workflow spec change
-still opens a mechanical spec-sync PR as a signal), but the AI-wiring step **excludes** them — a
-maintainer reconciles workflow spec drift by hand rather than having it auto-drafted.
-
-**V2 scope:** `client.v2` is backed by the spec's `/v2/*` routes **only**. The AIDE spec also
-carries `/v1/*` compatibility routes (`/v1/ade/*`, `/v1/classify`, `/v1/split`, …); those are the V1
-surface and are never wired into `client.v2` — the AI prompt says so, and `check-v2-paths` rejects
-any wired path the snapshot does not have, so a `/v1/*` route can no longer be "translated" into a
-`/v2/*` one. A new `/v1/*` route in the V2 spec is therefore expected to produce a PR that wires
-only the in-scope `/v2/*` changes (if any) and mentions the unwired routes in its description.
-
-**V2 request fields — no gate, compare by hand.** The same rule applies one level down: `client.v2`
-sends the **top-level** properties of an operation's `requestBody`, a field the spec declares inside
-a nested object is not a top-level field, and a top-level field on a `/v1/*` operation is not a
-`/v2` field however familiar its name. The encrypted-PDF password is the live example — declared at
-`options.password` on `/v2/parse*` and nowhere else, while `/v1/ade/parse*` in the _same_ spec
-declares a top-level `password`. Both SDKs nevertheless expose two hand-written top-level
-conveniences that fold into nested fields, and these must stay identical in `ade-typescript` and
-`ade-python`:
-
-- `password` on `/v2/parse` and `/v2/parse/jobs` → `options.password`. When a caller supplies both,
-  an explicit `options.password` **wins**, an explicit `null` included (`null` means "no password").
-  Test the _value_, not key presence: `{password: undefined}` is how JS spells "absent" and
-  `JSON.stringify` drops the key, so a presence test would suppress the shorthand **and** send no
-  password at all. `ade-python` carries the mirror-image trap — there `dict(json.loads(x))` accepts
-  any pair-sequence, so `'[["password", "sneaky"]]'` silently becomes the options dict; coerce
-  `options` through a helper that requires an object on both the string and the object branch.
-- `strict` and `grounding` on `/v2/extract` and `/v2/extract/jobs` → `options.strict` and
-  `options.grounding`. No conflict is possible — neither SDK exposes `options` on extract, so the
-  shorthands are the only way to reach those fields. If either SDK ever exposes it, that becomes a
-  real tie-break and needs a rule here first. Three rules bind both repos: both shorthands fold into
-  the **same** `options` object, so build it once and attach it once (a per-shorthand
-  `body['options'] = {...}` drops whichever landed first); coerce with `Boolean()` / `bool()` rather
-  than truthiness, because `grounding: false` is the only value that flag is ever passed; and an
-  absent or `null`/`None` value leaves its key out so the server default applies (`strict` false,
-  `grounding` true), with `options` omitted entirely when neither is given.
-
-  `grounding` was wired in both SDKs together, at the API owners' request, after three snapshots of
-  arriving/being dropped/being re-added while unwired (it skips the grounding stage, so every
-  `extraction_metadata` leaf comes back with `ranges: null`). It is a Preview flag: it reached
-  staging ahead of production, and with grounding off the `extraction` itself can differ slightly
-  from a grounded run.
-
-**Nothing in CI checks this** — `check-v2-paths` covers routes only, and a hand-written alias is not
-spec-derived, so neither repo's CI can see the other's choice. A PR that adds or touches a top-level
-param which is _not_ in the spec's top-level `requestBody` properties has to be diffed against the
-other repo by hand: precedence, `undefined`/`None` handling, and whether either SDK sends the value
-twice. That comparison is exactly what did not happen before #121 / `ade-python#160` — the two SDKs
-picked opposite tie-breaks and one call sent a different password per language, which surfaced only
-as a 422 `encrypted_pdf_wrong_password` naming no cause.
-
-**Protected environment:** the `contract-tests` gate runs AI-drafted test code with
-`LANDINGAI_ADE_STAGING_APIKEY` in env. Configure a **`spec-sync-staging`** Environment (repo Settings
-→ Environments) with a **required reviewer** so a maintainer approves before the staging key is
-exposed to spec-sync-generated code; the job references it via `environment:` and is inert until set.
-
-`scripts/spec-sync/release-gate.sh` (staging-in/production-out release check) is committed but not yet
-wired into `release.yml` — deferred.
-
-## Publishing and releases
-
-Changes made to this repository via the automated release PR pipeline should publish to npm automatically. If
-the changes aren't made through the automated pipeline, you may want to make releases manually.
-
-### Publish with a GitHub workflow
-
-You can release to package managers by using [the `Publish NPM` GitHub action](https://www.github.com/landing-ai/ade-typescript/actions/workflows/publish-npm.yml). This requires a setup organization or repository secret to be set up.
-
-### Publish manually
-
-If you need to manually release a package, you can run the `bin/publish-npm` script with an `NPM_TOKEN` set on
-the environment.
+LandingAI maintainers cut releases. Each release arrives in
+[landing-ai/ade-typescript](https://github.com/landing-ai/ade-typescript) as a single `Release x.y.z` commit with
+its tag and GitHub Release, and the GitHub Release publishes the package to npm through
+`publish-npm.yml`. Because `main` there only moves by release commits, pull requests to that repository are
+not merged directly: a maintainer applies an accepted change, and it ships in the next release.

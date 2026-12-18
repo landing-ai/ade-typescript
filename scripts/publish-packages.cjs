@@ -40,13 +40,13 @@
   ```
  */
 
-import { execSync } from 'child_process';
-import path from 'path';
+const { execSync } = require('child_process');
+const path = require('path');
 
 function main() {
   const data = process.argv[2] ?? process.env['DATA'];
   if (!data) {
-    throw new Error(`Usage: publish-packages.ts '{"json": "obj"}'`);
+    throw new Error(`Usage: publish-packages.cjs '{"json": "obj"}'`);
   }
 
   const rootDir = path.join(__dirname, '..');

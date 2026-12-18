@@ -61,6 +61,14 @@ export interface Job {
 
   error: JobError | null;
 
+  /**
+   * Why a `processing` job is waiting. `rate_limited` means the job is queued
+   * until your plan's rate limit has room for it; it can appear up to a minute
+   * after the wait starts. Absent when the job is not waiting. Reported by
+   * extract jobs.
+   */
+  pending_reason?: 'rate_limited' | null;
+
   /** `true` when `status` is `completed`, `failed`, or `cancelled`. */
   is_terminal: boolean;
 
@@ -134,6 +142,17 @@ export interface V2ParseMetadata {
 
   /** URL of the OpenAPI spec covering this API, for inspection and client generation. */
   openapi_spec?: string;
+
+  /**
+   * The name of the parsed document: the uploaded file's name, or the name
+   * taken from `document_url`. `null` when the document has no name. Under
+   * zero data retention, also `null` when every page failed or the result was
+   * delivered to `output_save_url`.
+   */
+  filename: string | null;
+
+  /** The ID of the organization that sent the request. */
+  org_id: string | null;
 }
 
 /** `[start, end)` Unicode code-point offsets into the top-level `markdown`. */
@@ -171,16 +190,23 @@ export interface V2GroundingBox {
  * entry, so any grounding object is self-contained.
  */
 export interface V2Grounding {
-  page: number;
+  /**
+   * 1-indexed page number. Omitted (or `null`) when the source is a workbook,
+   * which has no pages. Test with `== null` to cover both.
+   */
+  page?: number | null;
 
   range: V2Range;
 
   /**
    * Bounding box in normalized page coordinates (`0`–`1` fractions of page
    * width/height, at most 5 decimal places). A page node's box is always the
-   * full page `{ xmin: 0, ymin: 0, xmax: 1, ymax: 1 }`.
+   * full page `{ xmin: 0, ymin: 0, xmax: 1, ymax: 1 }`. Omitted (or `null`)
+   * when the source is a workbook, which has no visual position; for content
+   * parsed out of an image embedded in a spreadsheet, it is the fraction of
+   * that image. Test with `== null` to cover both.
    */
-  box: V2GroundingBox;
+  box?: V2GroundingBox | null;
 
   /**
    * How sure the model is of the text in this segment, in `[0, 1]`.
@@ -202,6 +228,15 @@ export interface V2Grounding {
    * expecting a fixed number of decimal places.
    */
   confidence?: number | null;
+
+  /**
+   * Spreadsheets only: an Excel-style reference, with the sheet name, to the
+   * content this grounding covers: `Sales!C5` for a cell, `Sales!C5:F20` for a
+   * table, or the anchor cell (`Sales!B2`) for content parsed out of an
+   * embedded image. Stable across re-parses of the same file, unlike an
+   * element `id`. Omitted for page-based documents.
+   */
+  address?: string | null;
 }
 
 export type V2ElementType =
@@ -213,12 +248,23 @@ export type V2ElementType =
   | 'attestation'
   | 'logo'
   | 'card'
-  | 'scan_code';
+  | 'scan_code'
+  | 'container'
+  | 'field'
+  | 'stamp'
+  | 'watermark'
+  | 'stroke';
 
 /** A node in the `structure` tree (non-page element). */
 export interface V2ParseElement {
   type: V2ElementType;
 
+  /**
+   * Element ID, unique within the document. Treat it as an opaque string: do not
+   * parse it or assume a format. Stable within a response but not across
+   * re-parses of the same document; for spreadsheet content, use
+   * `grounding.address`, which is.
+   */
   id: string;
 
   span: V2Span;
@@ -233,8 +279,9 @@ export interface V2ParseElement {
 
   /**
    * Fine-grained grounding segments, at whichever granularity the model reads
-   * at: one entry per visual line for `dpt-3-pro`, one per word — each with its
-   * `confidence` — for `dpt-3-verity`, including the words inside table cells.
+   * at: one entry per visual line for `dpt-3-pro`, one per word for
+   * `dpt-3-verity` (each with its `confidence` where the snapshot reports it),
+   * including the words inside table cells.
    * Present only on leaf elements; omitted entirely when
    * `options.atomic_grounding` is `false`. These segments are the only place a
    * `confidence` appears, so an element-level score is the minimum over the
@@ -245,8 +292,26 @@ export interface V2ParseElement {
   /** This element's slice of `markdown`. Present only with `options.inline_markdown`. */
   markdown?: string | null;
 
-  /** Cells of a `table` element; present only when `type` is `table`. */
+  /**
+   * The cells (`table_cell` elements) of a `table` element. On a model that
+   * returns nested regions (the DPT-V preview of `dpt-3-verity`), also the
+   * nested elements of a `container` and of any other element that holds
+   * regions, such as the text inside a `figure` or the value written into a
+   * `field`, in reading order. An element other than a `table` that has
+   * `children` carries no `atomic_grounding`; its descendants do.
+   */
   children?: Array<V2ParseElement> | null;
+
+  /**
+   * The model's classifier answers for this element, each with its confidence
+   * in `[0, 1]`: `handwritten` (`printed` or `written`) on `text` elements,
+   * `field_class` on `field` elements (`checkbox_on`, `checkbox_off`,
+   * `radio_on`, `radio_off`, `write_in_blank`, `write_in_filled`, `box_blank`,
+   * `box_filled`), and `stroke_class` on `stroke` elements. Present only on
+   * models that classify elements (the DPT-V preview of `dpt-3-verity`);
+   * omitted otherwise.
+   */
+  attributes?: Record<string, string | number | boolean> | null;
 
   row?: number | null;
 
@@ -258,9 +323,11 @@ export interface V2ParseElement {
 }
 
 export interface V2ParsePage {
-  type?: 'page';
+  /** `page` for a page of a parsed document, `sheet` for one sheet of a parsed spreadsheet. */
+  type?: 'page' | 'sheet';
 
-  page: number;
+  /** Absent on a `sheet` node, which has no page number. */
+  page?: number;
 
   span: V2Span;
 
@@ -286,6 +353,12 @@ export interface V2ParsePage {
 
   /** This page's slice of `markdown`. Present only with `options.inline_markdown`. */
   markdown?: string | null;
+
+  /**
+   * The sheet name, present only on the node for one sheet of a parsed
+   * spreadsheet. Omitted on a page node.
+   */
+  id?: string | null;
 }
 
 /** The document's hierarchical `structure`: pages and their elements. */
@@ -339,6 +412,16 @@ export interface V2ExtractMetadata {
 
   /** URL of the OpenAPI spec covering this API, for inspection and client generation. */
   openapi_spec?: string;
+
+  /**
+   * The name of the input markdown: the uploaded file's name,
+   * `inline_markdown.md` for an inline `markdown` string, or the name taken
+   * from `markdown_url`. `null` under zero data retention.
+   */
+  filename?: string | null;
+
+  /** The ID of the organization that sent the request. */
+  org_id?: string | null;
 }
 
 export interface V2ExtractResult {
@@ -430,6 +513,12 @@ export interface V2GroundMetadata {
 
   /** URL of the OpenAPI spec covering this API, for inspection and client generation. */
   openapi_spec?: string;
+
+  /** Always `null` or omitted: ground takes no document input. */
+  filename?: string | null;
+
+  /** The ID of the organization that sent the request. */
+  org_id?: string | null;
 }
 
 /**
@@ -463,6 +552,231 @@ export interface V2WorkflowResult {
   output: Record<string, unknown>;
 
   metadata: V2WorkflowMetadata;
+}
+
+// ---- Recipes ----
+
+/** A region of a page, as fractions of the page's width and height in `[0, 1]`. */
+export interface V2RecipeBox {
+  /** Left edge, as a fraction of the page width. */
+  xmin: number;
+
+  /** Top edge, as a fraction of the page height. */
+  ymin: number;
+
+  /** Right edge, as a fraction of the page width. */
+  xmax: number;
+
+  /** Bottom edge, as a fraction of the page height. */
+  ymax: number;
+}
+
+/** A page or file that a check or review item refers to. */
+export interface V2RecipeSource {
+  /** The file name. */
+  document: string;
+
+  /** The 1-based page, or `null` for the whole file. */
+  page?: number | null;
+
+  /**
+   * The region of the page the source is about, such as the line or table cell
+   * that shows a value; `null` for the whole page. Returned from runtime version
+   * `recipe-run-20261210`.
+   */
+  box?: V2RecipeBox | null;
+}
+
+/** The result of one of the recipe's checks on the final output. */
+export interface V2RecipeCheckResult {
+  /** The check function's name. */
+  name: string;
+
+  /** `true` when `result` is `passed`. */
+  passed: boolean;
+
+  /**
+   * `passed`, `failed`, or `undetermined` (the check could not decide). Rely on
+   * the output only where no check failed or is undetermined.
+   */
+  result?: 'passed' | 'failed' | 'undetermined';
+
+  /**
+   * `agent` when the check had a model look at the case's pages, `code` when it
+   * only ran code. Set by the run, never by the recipe.
+   */
+  by?: 'code' | 'agent';
+
+  /** Why the check decided what it did, when it says. */
+  reason?: string | null;
+
+  /** What the check found. */
+  problems?: Array<string>;
+
+  /** The pages or files the check looked at. */
+  sources?: Array<V2RecipeSource>;
+}
+
+/** Something the run could not settle, for a person to look at. */
+export interface V2RecipeReviewItem {
+  /** Why a person must look, in plain words. */
+  reason: string;
+
+  /**
+   * A JSON pointer into `output`, such as `/patient/date_of_birth`, or `null`
+   * for the whole case.
+   */
+  field?: string | null;
+
+  /** The pages it is about. */
+  sources?: Array<V2RecipeSource>;
+}
+
+/** How to show a highlighted value. */
+export type V2RecipeHighlightFormat = 'money' | 'number' | 'percent' | 'date' | 'text' | 'yesno' | 'list';
+
+/** A value in a highlight: a number, text, yes/no, a list, or `null`. */
+export type V2RecipeHighlightValue =
+  boolean | number | string | Array<boolean | number | string | null> | null;
+
+/** One highlighted fact taken from the output. */
+export interface V2RecipeHighlightFigure {
+  /** What the value is, in the reader's words. */
+  label: string;
+
+  /** The value, taken from the output. */
+  value: V2RecipeHighlightValue;
+
+  /** How to show the value. */
+  format?: V2RecipeHighlightFormat | null;
+
+  /** `good`, `warn`, `bad`, or `neutral`. */
+  tone?: 'good' | 'warn' | 'bad' | 'neutral' | null;
+
+  /** A short word that sums up the value, such as `NEGATIVE CASH FLOW`. */
+  verdict?: string | null;
+}
+
+/** One column of a highlight table. */
+export interface V2RecipeHighlightColumn {
+  /** The column's heading. */
+  label: string;
+
+  /** How to show the column's values. */
+  format?: V2RecipeHighlightFormat | null;
+}
+
+/** A small table in the highlights. */
+export interface V2RecipeHighlightTable {
+  /** The table's title. */
+  label: string;
+
+  /** The columns, in order. */
+  columns: Array<V2RecipeHighlightColumn>;
+
+  /** One cell per column in each row. */
+  rows: Array<Array<V2RecipeHighlightValue>>;
+}
+
+/** A list of things a person should look at. */
+export interface V2RecipeHighlightList {
+  /** What the items are, such as `Years with no K-1`. */
+  label: string;
+
+  /** The things to look at. */
+  items: Array<string>;
+}
+
+/** The summary a recipe computes from its output, to show first. Every part is optional. */
+export interface V2RecipeHighlights {
+  /** The one answer the reader waits for. */
+  headline?: V2RecipeHighlightFigure | null;
+
+  /** Key facts, most important first. */
+  figures?: Array<V2RecipeHighlightFigure>;
+
+  /** Small tables. */
+  tables?: Array<V2RecipeHighlightTable>;
+
+  /** Lists of things a person should look at. */
+  watch?: Array<V2RecipeHighlightList>;
+}
+
+/** Which recipe produced the output. */
+export interface V2RecipeInfo {
+  /** The recipe's name, from its `SKILL.md`. */
+  name: string;
+
+  /** SHA-256 of the recipe zip, so you know which recipe made the output. */
+  digest: string;
+}
+
+/** Information about a recipe run. */
+export interface V2RecipeRunMetadata {
+  /** The run's ID. Give it to support. */
+  run_id: string;
+
+  /** The runtime version that ran. */
+  version: string;
+
+  /** The number of documents. */
+  documents: number;
+
+  /** The number of pages. */
+  pages: number;
+
+  /** The time the run took, in milliseconds. */
+  duration_ms: number;
+
+  /** URL of the OpenAPI spec covering this API, for inspection and client generation. */
+  openapi_spec: string;
+
+  /** Which recipe produced the output. */
+  recipe?: V2RecipeInfo | null;
+
+  /** Your `reference` for the case, as sent. */
+  reference?: string | null;
+}
+
+/**
+ * The result of a completed recipe job: the output, what a person must
+ * review, and the result of each of the recipe's checks.
+ */
+export interface V2RecipeRunResult {
+  /**
+   * `success`: no check failed and nothing needs a person, so use the output.
+   * `needs_attention`: no check failed, but `review` lists what a person must
+   * look at. `checks_failed`: a check failed or could not decide, so do not
+   * rely on the fields it names.
+   */
+  status?: 'success' | 'needs_attention' | 'checks_failed' | null;
+
+  /** The output, valid against the recipe's `schema.json`. */
+  output?: Record<string, unknown> | null;
+
+  /** What a person must look at; empty when nothing. */
+  review?: Array<V2RecipeReviewItem>;
+
+  /** The result of each check in the recipe's `checks/` on the final output. */
+  checks?: Array<V2RecipeCheckResult>;
+
+  /** The recipe's summary of the output, to show first; `null` when the recipe has none. */
+  highlights?: V2RecipeHighlights | null;
+
+  metadata?: V2RecipeRunMetadata | null;
+}
+
+/**
+ * A recipe job: the unified `Job` shape with `result` typed as the recipe
+ * output. `result` is `null` until the job has `completed`.
+ */
+export interface V2RecipeJob extends Omit<Job, 'result'> {
+  result: V2RecipeRunResult | null;
+}
+
+/** A page of recipe jobs plus the pagination fields. */
+export interface V2RecipeJobList extends Omit<JobList, 'jobs'> {
+  jobs: Array<V2RecipeJob>;
 }
 
 const TERMINAL_STATUSES: ReadonlySet<JobStatus> = new Set<JobStatus>(['completed', 'failed', 'cancelled']);

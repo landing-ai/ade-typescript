@@ -65,9 +65,13 @@ A <a href="./src/resources/v2/types.ts">`V2GroundingBox`</a> coordinate arrives 
 
 `client.v2.parseJobs` and `client.v2.extractJobs` both return a single, unified <a href="./src/resources/v2/types.ts">`Job`</a> shape even though the underlying parse/extract job envelopes differ upstream — `Job.raw` retains the full original envelope as an escape hatch. `Job.metadata` carries the envelope's top-level metadata receipt (a <a href="./src/resources/v2/types.ts">`V2ParseMetadata`</a> for parse jobs), returned alongside `raw.output_url` when a job created with `output_save_url` completes; it is `null` for inline jobs, whose metadata lives on `Job.result`.
 
-`client.v2.extract` and `client.v2.extractJobs.create` take `strict` and `grounding`. Both are hand-written top-level shorthands: the contract declares them inside the nested `options` object, which neither method surfaces, and `ade-python` exposes the same two with the same semantics (CONTRIBUTING.md pins that parity). `grounding: false` skips the grounding stage, so every `extraction_metadata` leaf comes back with `ranges: null` and the request finishes faster — Preview, and with grounding off the `extraction` itself can differ slightly from a grounded run (empty leaves are not nulled, all-empty array rows are not dropped). Omitting either one — or passing `null` — leaves its key out, so the server default applies (`strict` false, `grounding` true).
+`client.v2.extract` and `client.v2.extractJobs.create` take `strict` and `grounding`. Both are hand-written top-level shorthands: the contract declares them inside the nested `options` object, which neither method surfaces, and `ade-python` exposes the same two with the same semantics. `grounding: false` skips the grounding stage, so every `extraction_metadata` leaf comes back with `ranges: null` and the request finishes faster. With grounding off, the `extraction` itself can differ slightly from a grounded run (empty leaves are not nulled, all-empty array rows are not dropped). Omitting either one — or passing `null` — leaves its key out, so the server default applies (`strict` false, `grounding` true).
 
-`client.v2.parseJobs.list` and `client.v2.extractJobs.list` take `page_size`, which the request carries as the contract's `pageSize` query parameter (the listing still echoes the effective size back as `JobList.page_size`, so the SDK name follows the response). An extract listing can report a `cancelled` job, the same terminal status parse listings already use; `Job.is_terminal` is `true` for it.
+`client.v2.parseJobs.list` and `client.v2.extractJobs.list` take `page_size`, which the request carries as the contract's `pageSize` query parameter (the listing still echoes the effective size back as `JobList.page_size`, so the SDK name follows the response). An extract listing can report a `cancelled` job, the same terminal status parse listings already use; `Job.is_terminal` is `true` for it. While an extract job is `processing` but queued behind your plan's rate limit, `Job.pending_reason` is `'rate_limited'`; it is absent otherwise.
+
+`client.v2.recipesJobs` runs a recipe on the documents of one case. It is async only: `create` takes the recipe folder as a zip (`recipe`), the case's files (`documents`, each sent as its own `documents` part, so each needs its own file name), and optional `reference` and `version`. It returns a <a href="./src/resources/v2/types.ts">`V2RecipeJob`</a>, the unified `Job` shape with `result` typed as a <a href="./src/resources/v2/types.ts">`V2RecipeRunResult`</a>: the `output`, the `review` items a person must look at, the result of each of the recipe's `checks`, and the recipe's `highlights`.
+
+`V2ParseMetadata` carries the parsed document's `filename` and the requesting `org_id` (each `null` when not available); `V2ExtractMetadata` and `V2GroundMetadata` carry the same two fields, omitted when not available. For spreadsheets, a `V2Grounding` carries an Excel-style `address` (such as `Sales!C5`) that is stable across re-parses, and a sheet's node in `structure` carries the sheet name as `id`. On models that classify elements, a `V2ParseElement` carries the classifier answers in `attributes`.
 
 Types:
 
@@ -86,6 +90,13 @@ Types:
 - <code><a href="./src/resources/v2/types.ts">V2GroundResult</a></code>
 - <code><a href="./src/resources/v2/types.ts">V2GroundMetadata</a></code>
 - <code><a href="./src/resources/v2/types.ts">V2WorkflowResult</a></code>
+- <code><a href="./src/resources/v2/types.ts">V2RecipeJob</a></code>
+- <code><a href="./src/resources/v2/types.ts">V2RecipeJobList</a></code>
+- <code><a href="./src/resources/v2/types.ts">V2RecipeRunResult</a></code>
+- <code><a href="./src/resources/v2/types.ts">V2RecipeRunMetadata</a></code>
+- <code><a href="./src/resources/v2/types.ts">V2RecipeCheckResult</a></code>
+- <code><a href="./src/resources/v2/types.ts">V2RecipeReviewItem</a></code>
+- <code><a href="./src/resources/v2/types.ts">V2RecipeHighlights</a></code>
 
 Methods:
 
@@ -100,6 +111,10 @@ Methods:
 - <code title="get /v2/extract/jobs/{job_id}">client.v2.extractJobs.<a href="./src/resources/v2/extract.ts">get</a>(jobID) -> Job</code>
 - <code title="get /v2/extract/jobs">client.v2.extractJobs.<a href="./src/resources/v2/extract.ts">list</a>({ ...params }) -> JobList</code>
 - <code>client.v2.extractJobs.<a href="./src/resources/v2/extract.ts">wait</a>(jobID, { ...options }) -> Job</code>
+- <code title="post /v2/recipes/jobs">client.v2.recipesJobs.<a href="./src/resources/v2/recipes.ts">create</a>({ ...params }) -> V2RecipeJob</code>
+- <code title="get /v2/recipes/jobs/{job_id}">client.v2.recipesJobs.<a href="./src/resources/v2/recipes.ts">get</a>(jobID) -> V2RecipeJob</code>
+- <code title="get /v2/recipes/jobs">client.v2.recipesJobs.<a href="./src/resources/v2/recipes.ts">list</a>({ ...params }) -> V2RecipeJobList</code>
+- <code>client.v2.recipesJobs.<a href="./src/resources/v2/recipes.ts">wait</a>(jobID, { ...options }) -> V2RecipeJob</code>
 - <code title="post /v2/workflow">client.v2.<a href="./src/resources/v2/v2.ts">workflow</a>({ ...params }) -> V2WorkflowResult</code>
 - <code title="post /v2/workflow/jobs">client.v2.workflowJobs.<a href="./src/resources/v2/workflow.ts">create</a>({ ...params }) -> Job</code>
 - <code title="get /v2/workflow/jobs/{job_id}">client.v2.workflowJobs.<a href="./src/resources/v2/workflow.ts">get</a>(jobID) -> Job</code>

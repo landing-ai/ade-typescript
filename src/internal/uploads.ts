@@ -156,6 +156,15 @@ const hasUploadableValue = (value: unknown): boolean => {
   return false;
 };
 
+/**
+ * A list of values sent as one form field repeated once per entry (`key=a`, `key=b`), rather
+ * than as indexed keys (`key[0]=a`, `key[1]=b`) the way a plain array is. Use it for fields
+ * the API documents as "repeat the field for each file". Entries are appended in order.
+ */
+export class RepeatedFormField {
+  constructor(readonly values: ReadonlyArray<unknown>) {}
+}
+
 const addFormValue = async (form: FormData, key: string, value: unknown): Promise<void> => {
   if (value === undefined) return;
   if (value == null) {
@@ -173,6 +182,10 @@ const addFormValue = async (form: FormData, key: string, value: unknown): Promis
     form.append(key, makeFile([await new Response(ReadableStreamFrom(value)).blob()], getName(value)));
   } else if (isNamedBlob(value)) {
     form.append(key, value, getName(value));
+  } else if (value instanceof RepeatedFormField) {
+    for (const entry of value.values) {
+      await addFormValue(form, key, entry);
+    }
   } else if (Array.isArray(value)) {
     await Promise.all(value.map((entry, index) => addFormValue(form, `${key}[${index}]`, entry)));
   } else if (typeof value === 'object') {

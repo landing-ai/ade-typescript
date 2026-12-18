@@ -1,0 +1,17 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "categories": { "correctness": "off" },
+  "ignorePatterns": ["dist/", "specs/"],
+  "rules": {
+    "no-unused-vars": ["error", { "args": "none", "caughtErrors": "none", "ignoreRestSiblings": true }],
+    "no-restricted-imports": [
+      "error",
+      {
+        "patterns": [
+          { "regex": "^landingai-ade(/.*)?", "message": "Use a relative import, not a package import." }
+        ]
+      }
+    ]
+  },
+  "overrides": [{ "files": ["tests/**", "examples/**"], "rules": { "no-restricted-imports": "off" } }]
+}

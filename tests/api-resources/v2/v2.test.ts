@@ -5,6 +5,7 @@ import LandingAIADE, {
   toFile,
 } from 'landingai-ade';
 import type { Fetch } from 'landingai-ade/internal/builtin-types';
+import type { V2ParsePage } from 'landingai-ade/resources/v2';
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -118,6 +119,39 @@ describe('client.v2 routing', () => {
     expect(calls.some((u) => u === 'https://api.ade.staging.landing.ai/v2/extract/jobs/ej-1')).toBe(true);
   });
 
+  test('parse (sync) represents spreadsheet nodes: sheets, null page and box, new element types', async () => {
+    // Typed so that tsc rejects the fixture if the types stop admitting the spec's
+    // spreadsheet shape: a sheet node has no page number, and a workbook grounding
+    // omits `page` and `box` (the child carries explicit `null`s to cover both forms).
+    const sheet: V2ParsePage = {
+      type: 'sheet',
+      id: 'Sales',
+      span: [0, 5],
+      grounding: { range: { start: 0, end: 5 }, address: 'Sales!A1:B2' },
+      children: [
+        {
+          type: 'stamp',
+          id: 'stamp-0',
+          span: [0, 5],
+          grounding: { page: null, range: { start: 0, end: 5 }, box: null, address: 'Sales!B2' },
+        },
+      ],
+    };
+    const { client } = stubClient(() =>
+      jsonResponse({ markdown: '| a |', structure: { type: 'document', children: [sheet] } }),
+    );
+    const res = await client.v2.parse({ document: await toFile(Buffer.from('PK'), 'a.xlsx') });
+    const node = res.structure?.children?.[0];
+    expect(node?.type).toBe('sheet');
+    expect(node?.page).toBeUndefined();
+    expect(node?.grounding?.page).toBeUndefined();
+    expect(node?.grounding?.box).toBeUndefined();
+    expect(node?.children?.[0]?.type).toBe('stamp');
+    expect(node?.children?.[0]?.grounding?.page).toBeNull();
+    expect(node?.children?.[0]?.grounding?.box).toBeNull();
+    expect(node?.children?.[0]?.grounding?.address).toBe('Sales!B2');
+  });
+
   test('parse (sync) surfaces inline grounding and the new metadata fields', async () => {
     const box = { xmin: 0, ymin: 0, xmax: 1, ymax: 1 };
     const grounding = { page: 1, range: { start: 0, end: 5 }, box };
@@ -155,10 +189,10 @@ describe('client.v2 routing', () => {
     const res = await client.v2.parse({ document: await toFile(Buffer.from('%PDF'), 'a.pdf') });
     const page = res.structure?.children?.[0];
     expect(page?.grounding?.page).toBe(1);
-    expect(page?.grounding?.box.xmax).toBe(1);
+    expect(page?.grounding?.box?.xmax).toBe(1);
     const el = page?.children?.[0];
     expect(el?.grounding?.range).toEqual({ start: 0, end: 5 });
-    expect(el?.atomic_grounding?.[0]?.box.ymax).toBe(1);
+    expect(el?.atomic_grounding?.[0]?.box?.ymax).toBe(1);
     expect(res.metadata?.output_markdown_chars).toBe(5);
     expect(res.metadata?.range_units).toBe('unicode_codepoints');
     expect(res.metadata?.openapi_spec).toBe('https://example.com/spec.json');
@@ -255,7 +289,7 @@ describe('client.v2 routing', () => {
     // A page node's box is always the full page, per the spec's `box` note.
     expect(page?.grounding?.box).toEqual(pageBox);
     expect(el?.grounding?.box).toEqual(box);
-    expect(el?.grounding?.box.xmin).toBe(0.10938);
+    expect(el?.grounding?.box?.xmin).toBe(0.10938);
     expect(el?.atomic_grounding?.map((g) => g.box)).toEqual([box, box]);
     // Handed through at whatever precision the wire used, including more than the
     // two decimal places the spec used to promise and no longer does.
@@ -433,7 +467,7 @@ describe('client.v2 routing', () => {
   });
 
   test('parse sends the password alone when no other options are given', async () => {
-    // Wired by the V2 spec-sync: encrypted PDFs are supported now — the password
+    // Encrypted PDFs are supported now — the password
     // is the key that unlocks the document rather than a value the gateway
     // rejects, so it has to reach the wire even when it is the only option.
     const { client, sentForm } = stubClient(() => jsonResponse({ markdown: 'x', metadata: {} }));

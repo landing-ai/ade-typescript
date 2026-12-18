@@ -32,7 +32,7 @@ export interface V2ExtractParams {
   /**
    * If `false`, skip the grounding stage: every `extraction_metadata` leaf comes
    * back with `ranges: null` and the request finishes faster. Defaults to `true`
-   * server-side. Sent as `options.grounding`. Preview — with grounding off the
+   * server-side. Sent as `options.grounding`. With grounding off, the
    * `extraction` itself can differ slightly from a grounded run (empty leaves are
    * not nulled and all-empty array rows are not dropped).
    */
@@ -79,7 +79,7 @@ export function buildExtractBody(params: V2ExtractJobCreateParams): Record<strin
     }
   }
   // `strict` and `grounding` are hand-written top-level shorthands that both fold into
-  // the SAME nested `options` object (CONTRIBUTING.md -> "V2 request fields"), so they
+  // the SAME nested `options` object (the API declares both inside `options`), so they
   // are collected and attached once: assigning `body['options']` per shorthand would
   // drop whichever landed first. `options` is `additionalProperties: false` upstream,
   // so nothing beyond these two may ride along. An absent or `null` value leaves the

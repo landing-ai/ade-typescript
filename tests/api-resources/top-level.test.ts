@@ -27,7 +27,7 @@ describe('top level methods', () => {
 
   // Mock server tests are disabled
   test.skip('classify: required and optional params', async () => {
-    const response = await client.classify({
+    await client.classify({
       classes: [{ class: 'class', description: 'description' }],
       document: await toFile(Buffer.from('Example data'), 'README.md'),
       document_url: 'document_url',
@@ -49,7 +49,7 @@ describe('top level methods', () => {
 
   // Mock server tests are disabled
   test.skip('extract: required and optional params', async () => {
-    const response = await client.extract({
+    await client.extract({
       schema: 'schema',
       markdown: await toFile(Buffer.from('Example data'), 'README.md'),
       markdown_url: 'markdown_url',
@@ -121,7 +121,7 @@ describe('top level methods', () => {
 
   // Mock server tests are disabled
   test.skip('split: required and optional params', async () => {
-    const response = await client.split({
+    await client.split({
       split_class: [
         {
           name: 'name',

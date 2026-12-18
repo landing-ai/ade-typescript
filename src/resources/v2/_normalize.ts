@@ -11,6 +11,8 @@ import {
   V2BuildSchemaResult,
   V2ExtractResult,
   V2ParseResponse,
+  V2RecipeJob,
+  V2RecipeRunResult,
   V2WorkflowResult,
   isTerminalStatus,
 } from './types';
@@ -137,6 +139,11 @@ export function normalizeExtractJob(raw: Record<string, unknown>): Job {
   // Same receipt-alongside-`output_url` block as parse; the extract envelope
   // types it as a bare object upstream.
   job.metadata = toMetadata(raw);
+  // Only `rate_limited` is documented; any other value is still on `job.raw`.
+  const pendingReason = raw['pending_reason'];
+  if (pendingReason === 'rate_limited' || pendingReason === null) {
+    job.pending_reason = pendingReason;
+  }
   return job;
 }
 
@@ -152,4 +159,15 @@ export function normalizeWorkflowJob(raw: Record<string, unknown>): Job {
   const payload = raw['result'];
   job.result = isRecord(payload) ? (payload as unknown as V2WorkflowResult) : null;
   return job;
+}
+
+/**
+ * Normalize a recipe job (create, get, or list entry). Same ISO-timestamp shape
+ * as extract: `result` once `completed`, `error {code, message}` once `failed`,
+ * and a `failure_reason` string on list entries.
+ */
+export function normalizeRecipeJob(raw: Record<string, unknown>): V2RecipeJob {
+  const { result: _unused, ...job } = baseIsoJob(raw);
+  const payload = raw['result'];
+  return { ...job, result: isRecord(payload) ? (payload as unknown as V2RecipeRunResult) : null };
 }

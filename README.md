@@ -102,7 +102,7 @@ The response is a `V2ParseResponse`:
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `markdown`  | The full document as one Markdown string, in reading order.                                                                                                                                                                                                                                      |
 | `structure` | A typed tree (`document` → pages → elements). Each node carries a `grounding` object — its page, its `{ start, end }` range into `markdown`, and a bounding box in normalized (`0`–`1`) page coordinates, to at most 5 decimal places; leaf elements also carry fine-grained `atomic_grounding`. |
-| `metadata`  | Processing details: `page_count`, `failed_pages`, `range_units` (offsets are Unicode code points), `duration_ms`, and `billing` (credits used).                                                                                                                                                  |
+| `metadata`  | Processing details: `filename`, `page_count`, `failed_pages`, `range_units` (offsets are Unicode code points), `duration_ms`, `org_id`, and `billing` (credits used).                                                                                                                            |
 
 If some pages cannot be parsed, the request still succeeds (HTTP 206) and `metadata.failed_pages` lists the pages that failed. If a synchronous parse times out, the client throws `V2SyncTimeoutError`; use [jobs](#process-large-documents-asynchronously-jobs) instead.
 
@@ -143,6 +143,17 @@ for (const page of parsed.structure?.children ?? []) {
         console.log('  low confidence', word.range, word.box);
       }
     }
+  }
+}
+```
+
+For a spreadsheet, each sheet is a node in `structure` whose `id` is the sheet name, and each `grounding` carries an Excel-style `address` such as `Sales!C5`. Use `address`, not the element `id`, to find the same content across re-parses:
+
+```ts
+const book = await client.v2.parse({ document: fs.createReadStream('sales.xlsx') });
+for (const sheet of book.structure?.children ?? []) {
+  for (const element of sheet.children ?? []) {
+    console.log(sheet.id, element.type, element.grounding?.address);
   }
 }
 ```
@@ -217,7 +228,7 @@ The response is a `V2ExtractResult`:
 
 By default, unsupported schema fields are skipped and extraction continues. Pass `strict: true` to reject such schemas with an error (HTTP 422) instead.
 
-Pass `grounding: false` to skip the grounding stage: extraction runs as usual and finishes faster, but every `extraction_metadata` field comes back with `ranges: null` instead of pointing into the Markdown. Preview — with grounding off the `extraction` itself can differ slightly from a grounded run. `client.v2.extractJobs.create` takes both options too.
+Pass `grounding: false` to skip the grounding stage: extraction runs as usual and finishes faster, but every `extraction_metadata` field comes back with `ranges: null` instead of pointing into the Markdown. With grounding off, the `extraction` itself can differ slightly from a grounded run. `client.v2.extractJobs.create` takes both options too.
 
 ### Type-Safe Schemas with Zod
 
@@ -341,7 +352,34 @@ const receipt = delivered.metadata as LandingAIADE.V2ParseMetadata | null;
 console.log(receipt?.page_count, receipt?.billing?.total_credits);
 ```
 
+While an extract job is `processing` but queued behind your plan's rate limit, `Job.pending_reason` is `'rate_limited'`. It can take up to a minute to appear, and it is absent when the job is not waiting.
+
 Ground has no async jobs surface — use the synchronous `client.v2.ground` directly.
+
+## Recipes
+
+Use `client.v2.recipesJobs` to run a recipe on the documents of one case. Send the recipe folder as a zip (`SKILL.md`, `schema.json`, and optional `code/`, `data/`, `checks/`, `highlights/` and `records.schema.json`) plus the case's files; each file needs its own name. Recipes run asynchronously only, with the same `create`, `get`, `list`, and `wait` methods as the other jobs.
+
+```ts
+const job = await client.v2.recipesJobs.create({
+  recipe: fs.createReadStream('intake-recipe.zip'),
+  documents: [fs.createReadStream('intake.pdf'), fs.createReadStream('id-card.png')],
+  reference: 'case-42', // your own ID for the case, returned in result.metadata.reference
+});
+
+const done = await client.v2.recipesJobs.wait(job.job_id, { raiseOnFailure: true });
+const result = done.result;
+if (result?.status === 'success') {
+  console.log(result.output);
+} else {
+  // `needs_attention`: a person must look at `review`; `checks_failed`: do not rely on the
+  // fields a failed or undetermined check names.
+  for (const item of result?.review ?? []) console.log('review', item.field, item.reason);
+  for (const check of result?.checks ?? []) {
+    if (check.result != null && check.result !== 'passed') console.log('check', check.name, check.result);
+  }
+}
+```
 
 ## Environments
 

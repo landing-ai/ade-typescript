@@ -47,7 +47,7 @@ fi
 
 echo "surface-lock: checking $report against $baseline_tag"
 
-# Keep only declaration lines: drop `import` lines (scripts/spec-sync/strip-api-report.cjs already
+# Keep only declaration lines: drop `import` lines (scripts/utils/strip-api-report.cjs already
 # removes the path-volatile fetch-typing imports, but strip here too so the gate is robust even if
 # the report was generated without that step), TSDoc/comment lines (incl. api-extractor's `// @public`
 # markers), and blank lines — so cosmetic churn never reads as an API change.

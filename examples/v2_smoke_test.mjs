@@ -143,7 +143,7 @@ function short(value, limit = 200) {
   let text;
   try {
     // JSON.stringify(undefined) is `undefined` (not a string), so fall back.
-    text = typeof value === 'string' ? value : JSON.stringify(value) ?? String(value);
+    text = typeof value === 'string' ? value : (JSON.stringify(value) ?? String(value));
   } catch {
     text = String(value);
   }

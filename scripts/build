@@ -30,8 +30,8 @@ fi
 # and does a few other minor things
 node scripts/utils/make-dist-package-json.cjs > dist/package.json
 
-# build to .js/.mjs/.d.ts files
-./node_modules/.bin/tsc-multi
+# build to .js/.d.ts (CommonJS) and .mjs/.d.mts (ESM) files
+node scripts/utils/build-formats.cjs
 # we need to patch index.js so that `new module.exports()` works for cjs backwards
 # compat. No way to get that from index.ts because it would cause compile errors
 # when building .mjs

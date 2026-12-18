@@ -97,11 +97,11 @@ function nextDelay(current: number, pollInterval: number | undefined): number {
  * `JobWaitTimeoutError` on timeout and (when `raiseOnFailure`) `JobFailedError`
  * if the job ended in a terminal `failed`/`cancelled` state.
  */
-export async function pollUntilTerminal(
-  getJob: () => Promise<Job>,
+export async function pollUntilTerminal<J extends Pick<Job, 'job_id' | 'status' | 'error' | 'is_terminal'>>(
+  getJob: () => Promise<J>,
   options: WaitOptions,
   clock: PollClock = REAL_CLOCK,
-): Promise<Job> {
+): Promise<J> {
   const timeout = options.timeout ?? DEFAULT_WAIT_TIMEOUT_MS;
   const raiseOnFailure = options.raiseOnFailure ?? false;
   const deadline = clock.now() + timeout;

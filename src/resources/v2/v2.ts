@@ -5,6 +5,7 @@ import { V2Resource, throwIfSyncTimeout } from './_base';
 import { ExtractJobs, V2ExtractParams, buildExtractBody } from './extract';
 import { V2GroundParams, buildGroundBody } from './ground';
 import { ParseJobs, V2ParseParams, buildParseForm } from './parse';
+import { RecipesJobs } from './recipes';
 import { WorkflowJobs, V2WorkflowParams, prepareWorkflowRequest } from './workflow';
 import { V2ExtractResult, V2GroundResult, V2ParseResponse, V2WorkflowResult } from './types';
 
@@ -17,6 +18,8 @@ export class V2 extends V2Resource {
   parseJobs: ParseJobs = new ParseJobs(this._client);
   extractJobs: ExtractJobs = new ExtractJobs(this._client);
   workflowJobs: WorkflowJobs = new WorkflowJobs(this._client);
+  /** Run a recipe on one case's documents (`/v2/recipes/jobs`). Async only. */
+  recipesJobs: RecipesJobs = new RecipesJobs(this._client);
 
   /**
    * Parse a document synchronously (`POST /v2/parse`). Resolves with a

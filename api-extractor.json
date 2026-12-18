@@ -7,7 +7,7 @@
   // package.
   "projectFolder": ".",
 
-  // The rolled-up declaration entry the build already emits via tsc-multi (./scripts/build).
+  // The rolled-up declaration entry the build already emits (./scripts/build).
   "mainEntryPointFilePath": "<projectFolder>/dist/index.d.ts",
 
   "compiler": {
