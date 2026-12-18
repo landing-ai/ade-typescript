@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.14.1 (2026-12-18)
+
+Full Changelog: [v2.14.0...v2.14.1](https://github.com/landing-ai/ade-typescript/compare/v2.14.0...v2.14.1)
+
 ## 2.14.0 (2026-12-17)
 
 Full Changelog: [v2.13.1...v2.14.0](https://github.com/landing-ai/ade-typescript/compare/v2.13.1...v2.14.0)

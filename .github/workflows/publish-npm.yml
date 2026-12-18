@@ -42,7 +42,9 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24'
-          registry-url: 'https://registry.npmjs.org'
+          # No registry-url: publishing authenticates by OIDC trusted publishing, which needs no
+          # .npmrc. setup-node v7 writes one holding `${NODE_AUTH_TOKEN}` but no longer sets that
+          # variable, and yarn 1 refuses an unset variable in .npmrc, failing `yarn install` (v2.14.0).
           # A publish must not restore anything an earlier run could have written.
           package-manager-cache: false
 
